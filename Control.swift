@@ -24,9 +24,7 @@ import Foundation
     var curves = [[Int]]()
     for i in stride(from: 3, to: args.count, by: 5) {
       let curve = args[i..<i + 5].compactMap { Int($0) }
-      guard curve.count == 5, curve == curve.sorted(), curve[0] >= 26, curve[4] == 100,
-        zip(curve, [26, 30, 40, 60, 100]).allSatisfy({ $0 >= $1 })
-      else { exit(1) }
+      guard validCurve(curve) else { exit(1) }
       curves.append(curve)
     }
     var model = [CChar](repeating: 0, count: 64)

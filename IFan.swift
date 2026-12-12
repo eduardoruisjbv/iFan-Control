@@ -56,7 +56,7 @@ import UniformTypeIdentifiers
   func applicationDidFinishLaunching(_ n: Notification) {
     if !curves.indices.contains(profile) { profile = 0 }
     if games.contains(where: { $0.count != 2 }) || curves.count != games.count + 2
-      || curves.contains(where: { $0.count != 5 })
+      || curves.contains(where: { !validCurve($0) })
     {
       curves = defaults
       games = builtins
@@ -230,7 +230,7 @@ struct Panel: View {
           Picker("Profile", selection: $m.profile) {
             ForEach(m.names.indices, id: \.self) { i in Text(m.names[i]).tag(i) }
           }
-          Button("Add game…") { m.addGame() }
+          Button("Add game…") { m.addGame() }.disabled(m.curves.count >= 256)
           if m.profile >= 4 {
             Button("Remove") {
               let i = m.profile
@@ -277,6 +277,15 @@ struct Panel: View {
       Text(
         "Experimental manual control uses the hotter of CPU and GPU. Closing this window keeps the session running."
       ).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      HStack {
+        Menu("Export…") {
+          Button("Selected profile") { m.exportProfiles(all: false) }
+          Button("All profiles") { m.exportProfiles(all: true) }
+        }.fixedSize()
+        Button("Import…") { m.browse() }.disabled(m.running)
+        Spacer()
+        Text("Drop a profile JSON here").font(.caption).foregroundStyle(.secondary)
+      }
       Divider()
       HStack {
         Toggle("Show temperature in menu bar", isOn: $m.visible).toggleStyle(.switch).controlSize(
@@ -287,6 +296,11 @@ struct Panel: View {
       Text("Open iFan Control from Spotlight when hidden.").font(.caption).foregroundStyle(
         .secondary)
     }.padding(22).frame(width: 460)
+      .dropDestination(for: URL.self) { urls, _ in
+        guard urls.count == 1, let url = urls.first else { return false }
+        DispatchQueue.main.async { m.restore(url) }
+        return true
+      }
       .onChange(of: m.games) { UserDefaults.standard.set(m.games, forKey: "games") }
       .onChange(of: m.automatic) { UserDefaults.standard.set(m.automatic, forKey: "automatic") }
       .onChange(of: m.visible) { m.display() }
@@ -297,6 +311,60 @@ struct Panel: View {
     VStack(alignment: .leading) {
       Text(name).foregroundStyle(.secondary)
       Text(value).font(.title2.monospacedDigit().weight(.medium))
+    }
+  }
+}
+
+extension IFan {
+  func exportProfiles(all: Bool) {
+    let panel = NSSavePanel()
+    panel.allowedContentTypes = [.json]
+    panel.nameFieldStringValue =
+      all
+      ? "iFan Profiles.json"
+      : "iFan " + names[profile].replacingOccurrences(of: "/", with: "-") + ".json"
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    do {
+      try Profiles(curves, games, only: all ? nil : profile).save(url)
+    } catch { NSAlert(error: error).runModal() }
+  }
+  func browse() {
+    let panel = NSOpenPanel()
+    panel.allowedContentTypes = [.json]
+    if panel.runModal() == .OK, let url = panel.url { restore(url) }
+  }
+  func restore(_ url: URL) {
+    let alert = NSAlert()
+    guard !running else {
+      alert.messageText = "Stop the session before importing."
+      alert.runModal()
+      return
+    }
+    let scoped = url.startAccessingSecurityScopedResource()
+    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+    do {
+      let incoming = try Profiles.load(url)
+      let old = Profiles(curves, games)
+      let result = try old.merging(incoming)
+      let added = result.entries.count - old.entries.count
+      let changed = zip(result.entries, old.entries).filter { $0 != $1 }.count
+      alert.messageText = "Import profiles?"
+      alert.informativeText =
+        "New: \(added)  ·  Replaced: \(changed)\n"
+        + incoming.entries.prefix(6).map(\.name).joined(separator: ", ")
+        + (incoming.entries.count > 6 ? "…" : "")
+      alert.addButton(withTitle: "Import")
+      alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+      guard alert.runModal() == .alertFirstButtonReturn, !running else { return }
+      curves = result.entries.map(\.percentages)
+      games = result.entries.dropFirst(2).compactMap { e in e.bundleID.map { [e.name, $0] } }
+      profile = result.entries.firstIndex(where: { $0.key == incoming.entries[0].key }) ?? 0
+      message = "Profiles imported"
+    } catch {
+      alert.messageText = "Cannot import profiles"
+      alert.informativeText =
+        "Choose a valid iFan Control v1 JSON file. Your profiles are unchanged."
+      alert.runModal()
     }
   }
 }

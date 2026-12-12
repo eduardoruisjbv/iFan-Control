@@ -46,7 +46,7 @@ extension Data {
   }
 }
 let defaults = [
-  [35, 50, 70, 90, 100], [26, 32, 45, 65, 100], [30, 44, 62, 84, 100], [38, 55, 75, 95, 100],
+  [35, 55, 76, 92, 100], [26, 34, 50, 72, 100], [30, 48, 70, 88, 100], [38, 60, 82, 96, 100],
 ]
 let builtins = [
   ["League of Legends", "com.riotgames.LeagueofLegends.GameClient"],
@@ -76,4 +76,9 @@ extension SMC {
     else { return false }
     return call(id(key), 6, size, value) != nil
   }
+}
+
+func validCurve(_ c: [Int]) -> Bool {
+  c.count == 5 && c == c.sorted() && c.last == 100
+    && zip(c, [26, 30, 40, 60, 100]).allSatisfy { $0 >= $1 }
 }

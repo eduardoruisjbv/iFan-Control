@@ -23,12 +23,20 @@ Choose a fallback such as Studio. Click **Add game…** to select a game applica
 
 | Profile | 45°C | 55°C | 65°C | 75°C | 85°C |
 |---|---:|---:|---:|---:|---:|
-| Gaming | 35% | 50% | 70% | 90% | 100% |
-| Studio | 26% | 32% | 45% | 65% | 100% |
-| League of Legends | 30% | 44% | 62% | 84% | 100% |
-| World of Warcraft | 38% | 55% | 75% | 95% | 100% |
+| Gaming | 35% | 55% | 76% | 92% | 100% |
+| Studio | 26% | 34% | 50% | 72% | 100% |
+| League of Legends | 30% | 48% | 70% | 88% | 100% |
+| World of Warcraft | 38% | 60% | 82% | 96% | 100% |
 
 These are starting points, pending sustained gameplay benchmarks. WoW ramps up earlier. Percentages scale to each fan's maximum. The helper interpolates between points using the hottest selected CPU or GPU reading. Sensor labels are inferred and may differ across tools.
+
+## Moving profiles to another Mac
+
+Edits are saved locally. Choose **Export…** and select one profile or the whole library. Save the JSON file on a USB drive. On the other Mac, stop any active session, then drag the file onto the window or click **Import…**. Check the replacement count before confirming. Importing leaves unrelated profiles intact and never starts fan control.
+
+Version 1 stores the five Celsius points, percentages, names and game bundle identifiers. It excludes machine-specific RPM, paths and authorization. Profiles match by game identifier or built-in name. Files must contain 1–256 unique profiles and fit in 512 KiB. Importing on another Mac does not enable hardware control on unsupported models.
+
+Existing saved curves stay intact after updates. Use **Reset profile** to apply the updated preset to a previously saved built-in profile.
 
 ## Safety and limitations
 

@@ -1,7 +1,10 @@
 #!/bin/zsh
 set -eu
 cd "$(dirname "$0")"
-d="iFan Control.app/Contents"
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+app="$stage/iFan Control.app"
+d="$app/Contents"
 mkdir -p "$d/MacOS"
 cat > "$d/Info.plist" <<'PLIST'
 <plist version="1.0"><dict>
@@ -15,11 +18,14 @@ cat > "$d/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 mkdir -p "$d/Resources"
-partial=$(mktemp)
-trap 'rm -f "$partial"' EXIT
+partial="$stage/icons.plist"
+swiftc SMC.swift Profiles.swift ProfileTests.swift -o "$stage/tests"
+"$stage/tests"
 xcrun actool Fan.icon --compile "$d/Resources" --app-icon Fan --platform macosx --minimum-deployment-target 26.0 --output-partial-info-plist "$partial"
 swiftc -O SMC.swift Control.swift -o "$d/MacOS/control"
 "$d/MacOS/control" test
-swiftc -O SMC.swift IFan.swift -o "$d/MacOS/iFan Control"
+swiftc -O SMC.swift Profiles.swift IFan.swift -o "$d/MacOS/iFan Control"
+codesign --force --deep -s - "$app"
+codesign --verify --strict --deep "$app"
+ditto "$app" "iFan Control.app"
 xattr -cr "iFan Control.app"
-codesign --force --deep -s - "iFan Control.app"
