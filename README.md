@@ -43,3 +43,7 @@ Existing saved curves stay intact after updates. Use **Reset profile** to apply 
 Closing the window keeps the session running. Choose **Stop and restore auto** before quitting. The helper checks the model and both fan limits (5349 and 5777 RPM), requests manual mode and checks reported targets. It attempts to restore automatic mode on session end, stale heartbeat, sensor failure, serious thermal pressure or a reading of 94°C or higher. This cutoff is an experimental choice.
 
 The helper runs with administrator privileges from the app bundle. Only run trusted builds from a location protected against modification. A killed helper or failed reset could leave manual mode enabled. Stop workloads and restart the Mac if automatic mode does not return. The private AppleSMC interface may change with macOS updates. See [community SMC research](https://github.com/agoodkind/macos-smc-fan/blob/main/docs/research.md).
+
+## Open at login
+
+Move the app to its permanent location before enabling **Open at login**. macOS starts it in the background when you sign in. Turn the switch off to remove the login item. If approval is pending, choose **Review in Settings…**. Fan control still requires a manually authorized session.

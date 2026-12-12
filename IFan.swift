@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 @main @MainActor final class IFan: NSObject, NSApplicationDelegate, ObservableObject {
   static func main() {
+    if LoginToggle.handleCommand() { return }
     let app = NSApplication.shared
     let delegate = IFan()
     app.delegate = delegate
@@ -70,7 +71,7 @@ import UniformTypeIdentifiers
     NSWorkspace.shared.notificationCenter.addObserver(
       self, selector: #selector(stop), name: NSWorkspace.willSleepNotification, object: nil)
     display()
-    if !UserDefaults.standard.bool(forKey: "seen") {
+    if !LoginToggle.launchedAtLogin && !UserDefaults.standard.bool(forKey: "seen") {
       show()
       UserDefaults.standard.set(true, forKey: "seen")
     }
@@ -288,7 +289,8 @@ struct Panel: View {
       }
       Divider()
       HStack {
-        Toggle("Show temperature in menu bar", isOn: $m.visible).toggleStyle(.switch).controlSize(
+        LoginToggle()
+        Toggle("Menu bar temperature", isOn: $m.visible).toggleStyle(.switch).controlSize(
           .small)
         Spacer()
         Button("Quit") { NSApp.terminate(nil) }

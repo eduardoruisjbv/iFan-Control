@@ -24,7 +24,7 @@ swiftc SMC.swift Profiles.swift ProfileTests.swift -o "$stage/tests"
 xcrun actool Fan.icon --compile "$d/Resources" --app-icon Fan --platform macosx --minimum-deployment-target 26.0 --output-partial-info-plist "$partial"
 swiftc -O SMC.swift Control.swift -o "$d/MacOS/control"
 "$d/MacOS/control" test
-swiftc -O SMC.swift Profiles.swift IFan.swift -o "$d/MacOS/iFan Control"
+swiftc -O SMC.swift Profiles.swift Login.swift IFan.swift -o "$d/MacOS/iFan Control"
 codesign --force --deep -s - "$app"
 codesign --verify --strict --deep "$app"
 ditto "$app" "iFan Control.app"
