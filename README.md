@@ -6,6 +6,12 @@ A small SwiftUI menu bar utility for the 16-inch MacBook Pro with M2 Pro (Mac14,
 
 **Experimental hardware control.** The app starts in monitoring mode. Manual control replaces automatic fan management for the session. Stay nearby and verify both RPM readings. Quit other fan tools before starting.
 
+## Download for Mac
+
+[Download the Apple silicon beta](https://github.com/eduardoruisjbv/iFan-Control/releases/tag/v0.1.0-beta.1) for macOS 26 or later. Open the DMG, drag the app to Applications, eject the image and launch from Applications. Fan control is experimental and restricted to Mac14,10. Start in monitoring mode. Manual sessions request local administrator approval. Stop the session before quitting or updating.
+
+This community build is ad-hoc signed and has no Apple notarization. Gatekeeper may block the first launch. Verify the published SHA-256 checksum. If in doubt, build from source.
+
 ## Build and run
 
 On macOS 26 or later with Xcode 26 or later selected, run
