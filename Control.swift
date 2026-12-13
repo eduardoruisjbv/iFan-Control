@@ -21,6 +21,7 @@ import Foundation
       pid > 1,
       let token = UUID(uuidString: args[2])
     else { exit(1) }
+    guard args.count <= 3 + 5 * idleProfile else { exit(1) }
     var curves = [[Int]]()
     for i in stride(from: 3, to: args.count, by: 5) {
       let curve = args[i..<i + 5].compactMap { Int($0) }
@@ -40,16 +41,23 @@ import Foundation
     let limits = fans.compactMap { s.read($0 + "Mx") }
     guard limits == [5349, 5777] else { exit(1) }
     var touched = [String]()
-    defer {
+    func restore() -> Bool {
+      var ok = true
       for f in touched {
         for attempt in 0..<30 {
           if attempt % 10 == 0 { _ = s.set(f + "Md", 0, 1) }
           usleep(120000)
           if [0, 3].contains(s.read(f + "Md")) { break }
         }
-        if ![0, 3].contains(s.read(f + "Md")) { print("reset") }
+        if ![0, 3].contains(s.read(f + "Md")) {
+          ok = false
+          print("reset")
+        }
       }
+      if ok { touched.removeAll() }
+      return ok
     }
+    defer { _ = restore() }
     var last = 0.0
     var cycles = 0
     while kill(pid, 0) == 0 {
@@ -57,6 +65,18 @@ import Foundation
       guard lstat("/tmp/IFan-" + token.uuidString, &st) == 0,
         abs(time(nil) - st.st_mtimespec.tv_sec) < 10
       else { return }
+      guard st.st_mode & S_IFMT == S_IFREG, st.st_nlink == 1 else { return }
+      if st.st_size == idleProfile {
+        guard restore() else { return }
+        cycles = 0
+        last = 0
+        sleep(2)
+        continue
+      }
+      if cycles == 0 && !fans.allSatisfy({ [0, 3].contains(s.read($0 + "Md")) }) {
+        print("busy")
+        return
+      }
       guard curves.indices.contains(Int(st.st_size)) else { return }
       let curve = curves[Int(st.st_size)]
       guard let cpu = s.cpu, let gpu = s.gpu, max(cpu, gpu) < 94,

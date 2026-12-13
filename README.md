@@ -19,7 +19,9 @@ The build compiles the editable Icon Composer project, runs read-only checks for
 
 ## Game profiles
 
-Choose a fallback such as Studio. Click **Add game…** to select a game application and edit its curve. Enable **Switch profiles when games are running**, then click **Start session** and authorize locally. The first matching running game in list order wins, even in the background. Quitting it restores the fallback if no other game matches. For League, detection targets the match executable. Stop the session before editing curves.
+For game-only operation, enable **Control fans only while a listed game is running** and start a session. The helper stays authorized between matches, asks macOS to resume automatic fan management when the last matching process exits and checks fan modes before each new match. Sleep, quitting the app or stopping the session ends authorization. Reopening the app does not grant administrator privileges.
+
+For continuous manual control, leave game-only operation off. Choose a fallback such as Studio. Click **Add game…** to select a game application and edit its curve. Enable **Switch profiles when games are running**, then click **Start session** and authorize locally. The first matching running game in list order wins, even in the background. Quitting it restores the fallback if no other game matches. For League, detection targets the match executable. Stop the session before editing curves.
 
 | Profile | 45°C | 55°C | 65°C | 75°C | 85°C |
 |---|---:|---:|---:|---:|---:|

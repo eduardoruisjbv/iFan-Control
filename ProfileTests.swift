@@ -2,6 +2,7 @@ import Foundation
 
 @main struct ProfileTests {
   static func main() throws {
+    testStandby()
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(
       UUID().uuidString + ".json")
     defer { try? FileManager.default.removeItem(at: url) }
@@ -32,5 +33,13 @@ import Foundation
     try Data("{}".utf8).write(to: url)
     precondition((try? Profiles.load(url)) == nil)
     print("Profile tests passed")
+  }
+}
+
+private func testStandby() {
+  precondition(sessionProfile(builtins, [], fallback: 1, gamesOnly: true) == idleProfile)
+  precondition(sessionProfile(builtins, ["launcher"], fallback: 1, gamesOnly: false) == 1)
+  for i in builtins.indices {
+    precondition(sessionProfile(builtins, [builtins[i][1]], fallback: 1, gamesOnly: true) == i + 2)
   }
 }

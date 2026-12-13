@@ -27,6 +27,8 @@ import UniformTypeIdentifiers
   @Published var games = (UserDefaults.standard.array(forKey: "games") as? [[String]]) ?? builtins
   @Published var automatic = UserDefaults.standard.bool(forKey: "automatic")
   @Published var active = 0
+  @Published var gamesOnly = UserDefaults.standard.bool(forKey: "gamesOnly")
+  @Published var waiting = false
   var names: [String] { ["Gaming", "Studio"] + games.map { $0[0] } }
   func addGame() {
     let panel = NSOpenPanel()
@@ -44,14 +46,20 @@ import UniformTypeIdentifiers
   }
   func updateGame() {
     let apps =
-      automatic ? NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier } : []
-    let i = choose(games, apps, profile)
-    if active != i { active = i }
+      (automatic || gamesOnly)
+      ? NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier } : []
+    let i = sessionProfile(games, apps, fallback: profile, gamesOnly: gamesOnly)
+    if waiting != (i == idleProfile) { waiting = i == idleProfile }
+    if i != idleProfile && active != i { active = i }
     let fd = open(path, O_WRONLY | O_NOFOLLOW | O_NONBLOCK)
-    if fd >= 0 {
-      ftruncate(fd, off_t(i))
-      futimes(fd, nil)
-      close(fd)
+    guard fd >= 0 else {
+      stop()
+      return
+    }
+    defer { close(fd) }
+    guard ftruncate(fd, off_t(i)) == 0, futimes(fd, nil) == 0 else {
+      stop()
+      return
     }
   }
   func applicationDidFinishLaunching(_ n: Notification) {
@@ -124,8 +132,17 @@ import UniformTypeIdentifiers
       gpu = temp(b)
       rpm = ["F0Ac", "F1Ac"].map { smc.read($0).map { String(format: "%.0f", $0) } ?? "–" }.joined(
         separator: " / ")
-      if token != nil && ["F0Md", "F1Md"].allSatisfy({ smc.read($0) == 1 }) {
-        message = "Active"
+      if token != nil {
+        let modes = ["F0Md", "F1Md"].map { smc.read($0) }
+        if waiting {
+          message =
+            modes.allSatisfy { [0, 3].contains($0) }
+            ? "Automatic · waiting for game" : "Restoring automatic…"
+        } else if modes.allSatisfy({ $0 == 1 }) {
+          message = "Active"
+        } else {
+          message = "Waiting for manual mode…"
+        }
       }
     }
   }
@@ -157,6 +174,10 @@ import UniformTypeIdentifiers
     }
     close(fd)
     updateGame()
+    guard token != nil else {
+      message = "Session heartbeat unavailable"
+      return
+    }
     running = true
     message = "Waiting for authorization…"
     let helper = Bundle.main.bundlePath + "/Contents/MacOS/control"
@@ -241,8 +262,15 @@ struct Panel: View {
             }
           }
         }
-        Toggle("Switch profiles when games are running", isOn: $m.automatic)
-        if m.running { Text("Current profile · " + m.names[m.active]).font(.caption) }
+        Toggle("Control fans only while a listed game is running", isOn: $m.gamesOnly)
+        if m.gamesOnly {
+          Text(
+            "Authorize once per session. Between games, macOS controls both fans. Sleep or quit ends the session."
+          ).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        } else {
+          Toggle("Switch profiles when games are running", isOn: $m.automatic)
+        }
+        if m.running && !m.waiting { Text("Current profile · " + m.names[m.active]).font(.caption) }
         Chart(0..<5, id: \.self) { i in
           LineMark(x: .value("°C", points[i]), y: .value("%", m.curves[m.profile][i])).symbol(
             .circle)
@@ -304,6 +332,7 @@ struct Panel: View {
         return true
       }
       .onChange(of: m.games) { UserDefaults.standard.set(m.games, forKey: "games") }
+      .onChange(of: m.gamesOnly) { UserDefaults.standard.set(m.gamesOnly, forKey: "gamesOnly") }
       .onChange(of: m.automatic) { UserDefaults.standard.set(m.automatic, forKey: "automatic") }
       .onChange(of: m.visible) { m.display() }
       .onChange(of: m.profile) { UserDefaults.standard.set(m.profile, forKey: "profile") }

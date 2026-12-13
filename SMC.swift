@@ -82,3 +82,9 @@ func validCurve(_ c: [Int]) -> Bool {
   c.count == 5 && c == c.sorted() && c.last == 100
     && zip(c, [26, 30, 40, 60, 100]).allSatisfy { $0 >= $1 }
 }
+
+// The idle value is outside the valid curve indices. It never requests an RPM.
+let idleProfile = 256
+func sessionProfile(_ games: [[String]], _ apps: [String], fallback: Int, gamesOnly: Bool) -> Int {
+  choose(games, apps, gamesOnly ? idleProfile : fallback)
+}
