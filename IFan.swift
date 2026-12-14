@@ -188,14 +188,22 @@ import UniformTypeIdentifiers
         updateProfile()
       }
     }
-    if !visible && !window.isVisible { return }
     let a = smc.cpu
     let b = smc.gpu
+    let c = smc.battery
+    // iGameMode shows these next to the game and treats data older than 10 s as iFan closed.
+    UserDefaults.standard.set(
+      [
+        "cpu": a ?? -1, "gpu": b ?? -1, "battery": c ?? -1,
+        "profile": token != nil && names.indices.contains(active) ? names[active] : "",
+        "time": Date().timeIntervalSince1970,
+      ], forKey: "live")
+    if !visible && !window.isVisible { return }
     item?.button?.title = temp([a, b].compactMap { $0 }.max())
     if window.isVisible {
       cpu = temp(a)
       gpu = temp(b)
-      battery = temp(smc.battery)
+      battery = temp(c)
       rpm = ["F0Ac", "F1Ac"].map { smc.read($0).map { String(format: "%.0f", $0) } ?? "–" }.joined(
         separator: " / ")
       if !running { detect() }
