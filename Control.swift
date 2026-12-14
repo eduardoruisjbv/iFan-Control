@@ -9,6 +9,7 @@ import Foundation
       precondition(choose(builtins, [builtins[1][1]], 0) == 3)
       precondition(choose(builtins + [["Test", "test"]], ["test"], 0) == 4)
       for c in defaults {
+        precondition(percent(94, c) == 100 && percent(110, c) == 100)
         precondition(
           percent(85, c) == 100 && percent(40, c) == Double(c[0])
             && percent(60, c) == Double(c[1] + c[2]) / 2)
@@ -79,8 +80,10 @@ import Foundation
       }
       guard curves.indices.contains(Int(st.st_size)) else { return }
       let curve = curves[Int(st.st_size)]
-      guard let cpu = s.cpu, let gpu = s.gpu, max(cpu, gpu) < 94,
-        ProcessInfo.processInfo.thermalState.rawValue < 2
+      // Every valid curve is 100% from 85 °C, so heat keeps fans at full instead of ending
+      // the session. Only a sensor failure or a critical thermal state hands control back.
+      guard let cpu = s.cpu, let gpu = s.gpu,
+        ProcessInfo.processInfo.thermalState != .critical
       else {
         print("thermal")
         return

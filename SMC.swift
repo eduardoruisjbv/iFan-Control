@@ -46,7 +46,8 @@ extension Data {
   }
 }
 let defaults = [
-  [35, 55, 76, 92, 100], [26, 34, 50, 72, 100], [30, 48, 70, 88, 100], [38, 60, 82, 96, 100],
+  // Optimized: full speed from 65 °C to hold the hottest sensor under about 70 °C.
+  [40, 70, 100, 100, 100], [26, 34, 50, 72, 100], [30, 48, 70, 88, 100], [38, 60, 82, 96, 100],
 ]
 let builtins = [
   ["League of Legends", "com.riotgames.LeagueofLegends.GameClient"],
@@ -85,6 +86,11 @@ func validCurve(_ c: [Int]) -> Bool {
 
 // The idle value is outside the valid curve indices. It never requests an RPM.
 let idleProfile = 256
-func sessionProfile(_ games: [[String]], _ apps: [String], fallback: Int, gamesOnly: Bool) -> Int {
-  choose(games, apps, gamesOnly ? idleProfile : fallback)
+// gamesOnly gates control; perGame picks each game's own curve instead of the selected profile.
+func sessionProfile(
+  _ games: [[String]], _ apps: [String], fallback: Int, gamesOnly: Bool, perGame: Bool
+) -> Int {
+  let game = choose(games, apps, idleProfile)
+  if game == idleProfile { return gamesOnly ? idleProfile : fallback }
+  return perGame ? game : fallback
 }

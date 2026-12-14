@@ -15,6 +15,8 @@ import UniformTypeIdentifiers
   var window: NSWindow!
   var timer: Timer?
   var token: String?
+  // App Nap could stretch the 3 s heartbeat past the helper's 10 s limit and end the session.
+  var activity: NSObjectProtocol?
   var path: String { "/tmp/IFan-" + (token ?? "") }
   @Published var running = false
   @Published var message = "Monitoring"
@@ -29,7 +31,8 @@ import UniformTypeIdentifiers
   @Published var active = 0
   @Published var gamesOnly = UserDefaults.standard.bool(forKey: "gamesOnly")
   @Published var waiting = false
-  var names: [String] { ["Gaming", "Studio"] + games.map { $0[0] } }
+  // Profile files keep the key "Gaming" so exports from earlier versions still import.
+  var names: [String] { ["Optimized", "Studio"] + games.map { $0[0] } }
   func addGame() {
     let panel = NSOpenPanel()
     panel.allowedContentTypes = [.applicationBundle]
@@ -48,7 +51,7 @@ import UniformTypeIdentifiers
     let apps =
       (automatic || gamesOnly)
       ? NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier } : []
-    let i = sessionProfile(games, apps, fallback: profile, gamesOnly: gamesOnly)
+    let i = sessionProfile(games, apps, fallback: profile, gamesOnly: gamesOnly, perGame: automatic)
     if waiting != (i == idleProfile) { waiting = i == idleProfile }
     if i != idleProfile && active != i { active = i }
     let fd = open(path, O_WRONLY | O_NOFOLLOW | O_NONBLOCK)
@@ -179,6 +182,8 @@ import UniformTypeIdentifiers
       return
     }
     running = true
+    activity = ProcessInfo.processInfo.beginActivity(
+      options: .userInitiatedAllowingIdleSystemSleep, reason: "Fan session heartbeat")
     message = "Waiting for authorization…"
     let helper = Bundle.main.bundlePath + "/Contents/MacOS/control"
     let quoted = "'" + helper.replacingOccurrences(of: "'", with: "'\\''") + "'"
@@ -200,6 +205,8 @@ import UniformTypeIdentifiers
         let stopped = self.token == nil
         self.stop()
         self.running = false
+        self.activity.map(ProcessInfo.processInfo.endActivity)
+        self.activity = nil
         if result.contains("reset") || ["F0Md", "F1Md"].contains(where: { self.smc.read($0) == 1 })
         {
           self.message = "Manual mode detected. Check fans and restart."
@@ -227,6 +234,8 @@ import UniformTypeIdentifiers
     do { try process.run() } catch {
       stop()
       running = false
+      activity.map(ProcessInfo.processInfo.endActivity)
+      activity = nil
       message = "Authorization failed"
     }
   }
@@ -263,13 +272,12 @@ struct Panel: View {
           }
         }
         Toggle("Control fans only while a listed game is running", isOn: $m.gamesOnly)
-        if m.gamesOnly {
-          Text(
-            "Authorize once per session. Between games, macOS controls both fans. Sleep or quit ends the session."
-          ).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        } else {
-          Toggle("Switch profiles when games are running", isOn: $m.automatic)
-        }
+        Toggle("Use each game's own profile", isOn: $m.automatic)
+        Text(
+          (m.automatic ? "A running game uses its own profile." : "Games use the selected profile.")
+            + (m.gamesOnly
+              ? " Between games, macOS controls both fans. Sleep or quit ends the session." : "")
+        ).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         if m.running && !m.waiting { Text("Current profile · " + m.names[m.active]).font(.caption) }
         Chart(0..<5, id: \.self) { i in
           LineMark(x: .value("°C", points[i]), y: .value("%", m.curves[m.profile][i])).symbol(

@@ -25,7 +25,7 @@ mkdir -p "$d/Resources"
 partial="$stage/icons.plist"
 swiftc -target arm64-apple-macosx26.0 SMC.swift Profiles.swift ProfileTests.swift -o "$stage/tests"
 "$stage/tests"
-xcrun actool Fan.icon --compile "$d/Resources" --app-icon Fan --platform macosx --minimum-deployment-target 26.0 --output-partial-info-plist "$partial"
+xcrun actool "$PWD/Fan.icon" --compile "$d/Resources" --app-icon Fan --platform macosx --minimum-deployment-target 26.0 --output-partial-info-plist "$partial"
 swiftc -target arm64-apple-macosx26.0 -O SMC.swift Control.swift -o "$d/MacOS/control"
 "$d/MacOS/control" test
 swiftc -target arm64-apple-macosx26.0 -O SMC.swift Profiles.swift Login.swift IFan.swift -o "$d/MacOS/iFan Control"

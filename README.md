@@ -25,18 +25,18 @@ The build compiles the editable Icon Composer project, runs read-only checks for
 
 ## Game profiles
 
-For game-only operation, enable **Control fans only while a listed game is running** and start a session. The helper stays authorized between matches, asks macOS to resume automatic fan management when the last matching process exits and checks fan modes before each new match. Sleep, quitting the app or stopping the session ends authorization. Reopening the app does not grant administrator privileges.
+For game-only operation, enable **Control fans only while a listed game is running** and start a session. A running game uses the selected profile, or its own profile when **Use each game's own profile** is on. The helper stays authorized between matches, asks macOS to resume automatic fan management when the last matching process exits and checks fan modes before each new match. Sleep, quitting the app or stopping the session ends authorization. Reopening the app does not grant administrator privileges.
 
-For continuous manual control, leave game-only operation off. Choose a fallback such as Studio. Click **Add game…** to select a game application and edit its curve. Enable **Switch profiles when games are running**, then click **Start session** and authorize locally. The first matching running game in list order wins, even in the background. Quitting it restores the fallback if no other game matches. For League, detection targets the match executable. Stop the session before editing curves.
+For continuous manual control, leave game-only operation off. Choose a fallback such as Studio. Click **Add game…** to select a game application and edit its curve. Enable **Use each game's own profile**, then click **Start session** and authorize locally. The first matching running game in list order wins, even in the background. Quitting it restores the fallback if no other game matches. For League, detection targets the match executable. Stop the session before editing curves.
 
 | Profile | 45°C | 55°C | 65°C | 75°C | 85°C |
 |---|---:|---:|---:|---:|---:|
-| Gaming | 35% | 55% | 76% | 92% | 100% |
+| Optimized | 40% | 70% | 100% | 100% | 100% |
 | Studio | 26% | 34% | 50% | 72% | 100% |
 | League of Legends | 30% | 48% | 70% | 88% | 100% |
 | World of Warcraft | 38% | 60% | 82% | 96% | 100% |
 
-These are starting points, pending sustained gameplay benchmarks. WoW ramps up earlier. Percentages scale to each fan's maximum. The helper interpolates between points using the hottest selected CPU or GPU reading. Sensor labels are inferred and may differ across tools.
+Optimized reaches full speed at 65°C to keep the hottest reading near or below 70°C; expect full fan noise under load. Profile files store it as "Gaming". The others are starting points, pending sustained gameplay benchmarks. WoW ramps up earlier. Percentages scale to each fan's maximum. The helper interpolates between points using the hottest selected CPU or GPU reading. Sensor labels are inferred and may differ across tools.
 
 ## Moving profiles to another Mac
 
@@ -48,7 +48,7 @@ Existing saved curves stay intact after updates. Use **Reset profile** to apply 
 
 ## Safety and limitations
 
-Closing the window keeps the session running. Choose **Stop and restore auto** before quitting. The helper checks the model and both fan limits (5349 and 5777 RPM), requests manual mode and checks reported targets. It attempts to restore automatic mode on session end, stale heartbeat, sensor failure, serious thermal pressure or a reading of 94°C or higher. This cutoff is an experimental choice.
+Closing the window keeps the session running. Choose **Stop and restore auto** before quitting. The helper checks the model and both fan limits (5349 and 5777 RPM), requests manual mode and checks reported targets. It attempts to restore automatic mode on session end, stale heartbeat, sensor failure or critical thermal pressure. Every curve reaches 100% at 85°C, so higher readings keep both fans at full speed instead of ending the session.
 
 The helper runs with administrator privileges from the app bundle. Only run trusted builds from a location protected against modification. A killed helper or failed reset could leave manual mode enabled. Stop workloads and restart the Mac if automatic mode does not return. The private AppleSMC interface may change with macOS updates. See [community SMC research](https://github.com/agoodkind/macos-smc-fan/blob/main/docs/research.md).
 

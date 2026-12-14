@@ -37,9 +37,20 @@ import Foundation
 }
 
 private func testStandby() {
-  precondition(sessionProfile(builtins, [], fallback: 1, gamesOnly: true) == idleProfile)
-  precondition(sessionProfile(builtins, ["launcher"], fallback: 1, gamesOnly: false) == 1)
+  for perGame in [false, true] {
+    precondition(
+      sessionProfile(builtins, [], fallback: 1, gamesOnly: true, perGame: perGame) == idleProfile)
+    precondition(
+      sessionProfile(builtins, ["launcher"], fallback: 1, gamesOnly: false, perGame: perGame) == 1)
+  }
   for i in builtins.indices {
-    precondition(sessionProfile(builtins, [builtins[i][1]], fallback: 1, gamesOnly: true) == i + 2)
+    for gamesOnly in [false, true] {
+      let id = [builtins[i][1]]
+      precondition(
+        sessionProfile(builtins, id, fallback: 0, gamesOnly: gamesOnly, perGame: true) == i + 2)
+      // The selected (edited) profile must drive the fans while a game runs.
+      precondition(
+        sessionProfile(builtins, id, fallback: 0, gamesOnly: gamesOnly, perGame: false) == 0)
+    }
   }
 }
