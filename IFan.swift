@@ -22,39 +22,106 @@ import UniformTypeIdentifiers
   @Published var message = "Monitoring"
   @Published var cpu = "–"
   @Published var gpu = "–"
+  @Published var battery = "–"
   @Published var rpm = "–"
   @Published var visible = !UserDefaults.standard.bool(forKey: "hidden")
-  @Published var profile = UserDefaults.standard.integer(forKey: "profile")
-  @Published var curves = (UserDefaults.standard.array(forKey: "curves") as? [[Int]]) ?? defaults
-  @Published var games = (UserDefaults.standard.array(forKey: "games") as? [[String]]) ?? builtins
-  // Same game list as iGameMode: a running game uses its own profile, otherwise the selected one.
-  @Published var automatic = UserDefaults.standard.object(forKey: "automatic") as? Bool ?? true
+  @Published var customs = IFan.loadCustoms() {
+    didSet { UserDefaults.standard.set(try? JSONEncoder().encode(customs), forKey: "customs") }
+  }
+  @Published var base = UserDefaults.standard.integer(forKey: "base") {
+    didSet { UserDefaults.standard.set(base, forKey: "base") }
+  }
+  @Published var selected = 0
   @Published var active = 0
-  @Published var gamesOnly = UserDefaults.standard.bool(forKey: "gamesOnly")
-  @Published var waiting = false
-  // Profile files keep the key "Gaming" so exports from earlier versions still import.
-  var names: [String] { ["Optimized", "Studio"] + games.map { $0[0] } }
-  func addGame() {
+  @Published var detected: [String]?
+  var names: [String] { ["Optimized", "Studio"] + customs.map(\.name) }
+
+  static func loadCustoms() -> [Custom] {
+    let d = UserDefaults.standard
+    if let data = d.data(forKey: "customs") {
+      return ((try? JSONDecoder().decode([Custom].self, from: data)) ?? []).filter(\.valid)
+    }
+    let migrated = migrateLegacy(
+      d.array(forKey: "curves") as? [[Int]] ?? [], d.array(forKey: "games") as? [[String]] ?? [])
+    if d.object(forKey: "base") == nil && d.integer(forKey: "profile") == studioMode {
+      d.set(studioMode, forKey: "base")
+    }
+    for k in ["curves", "games", "profile", "automatic", "gamesOnly"] { d.removeObject(forKey: k) }
+    d.set(try? JSONEncoder().encode(migrated), forKey: "customs")
+    return migrated
+  }
+  func newProfile(name: String? = nil, app: String? = nil) {
+    var title = name ?? "New Profile"
+    var n = 2
+    while names.contains(title) {
+      title = (name ?? "New Profile") + " " + String(n)
+      n += 1
+    }
+    customs.append(Custom(name: title, percentages: newCurve, apps: app.map { [$0] } ?? []))
+    selected = customs.count + 1
+  }
+  func rename(_ i: Int, _ name: String) {
+    var p = customs[i]
+    p.name = name
+    if p.valid && !customs.enumerated().contains(where: { $0.offset != i && $0.element.name == name })
+    {
+      customs[i] = p
+    }
+  }
+  func bind(_ i: Int, _ app: String) {
+    let a = app.trimmingCharacters(in: .whitespaces)
+    var p = customs[i]
+    guard !p.apps.contains(a) else { return }
+    p.apps.append(a)
+    if p.valid { customs[i] = p }
+  }
+  func bindApp(_ i: Int) {
     let panel = NSOpenPanel()
     panel.allowedContentTypes = [.applicationBundle]
     panel.directoryURL = URL(fileURLWithPath: "/Applications")
     guard panel.runModal() == .OK, let url = panel.url, let id = Bundle(url: url)?.bundleIdentifier
     else { return }
-    if let i = games.firstIndex(where: { $0[1] == id }) {
-      profile = i + 2
-      return
-    }
-    curves.append(defaults[0])
-    games.append([url.deletingPathExtension().lastPathComponent, id])
-    profile = curves.count - 1
+    bind(i, id)
   }
-  func updateGame() {
-    let apps =
-      (automatic || gamesOnly)
-      ? NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier } : []
-    let i = sessionProfile(games, apps, fallback: profile, gamesOnly: gamesOnly, perGame: automatic)
-    if waiting != (i == idleProfile) { waiting = i == idleProfile }
-    if i != idleProfile && active != i { active = i }
+  func ignore(_ id: String) {
+    let d = UserDefaults.standard
+    d.set((d.stringArray(forKey: "ignored") ?? []) + [id], forKey: "ignored")
+    detected = nil
+  }
+  // Bundle IDs and executable names of apps, plus every process name, so profiles can follow
+  // games that are not app bundles.
+  func runningNames() -> Set<String> {
+    var names = Set<String>()
+    for app in NSWorkspace.shared.runningApplications {
+      if let id = app.bundleIdentifier { names.insert(id) }
+      if let exe = app.executableURL?.lastPathComponent { names.insert(exe) }
+    }
+    var pids = [pid_t](repeating: 0, count: Int(proc_listallpids(nil, 0)) + 64)
+    let count = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size))
+    var buffer = [CChar](repeating: 0, count: 256)
+    for pid in pids.prefix(max(0, Int(count))) where proc_name(pid, &buffer, 256) > 0 {
+      names.insert(String(cString: buffer))
+    }
+    return names
+  }
+  func detect() {
+    let bound = Set(customs.flatMap(\.apps))
+    let ignored = Set(UserDefaults.standard.stringArray(forKey: "ignored") ?? [])
+    let found = NSWorkspace.shared.runningApplications.lazy.compactMap { app -> [String]? in
+      guard let id = app.bundleIdentifier, let url = app.bundleURL, !bound.contains(id),
+        !ignored.contains(id),
+        knownGames.contains(id) || url.path.contains("/steamapps/")
+          || (Bundle(url: url)?.object(forInfoDictionaryKey: "LSApplicationCategoryType") as? String)?
+            .contains("games") == true
+      else { return nil }
+      return [app.localizedName ?? url.deletingPathExtension().lastPathComponent, id]
+    }.first
+    if detected != found { detected = found }
+  }
+  func updateProfile() {
+    let i = sessionProfile(
+      customs.map(\.apps), customs.isEmpty ? [] : runningNames(), base: base)
+    if active != i { active = i }
     let fd = open(path, O_WRONLY | O_NOFOLLOW | O_NONBLOCK)
     guard fd >= 0 else {
       stop()
@@ -67,14 +134,8 @@ import UniformTypeIdentifiers
     }
   }
   func applicationDidFinishLaunching(_ n: Notification) {
-    if !curves.indices.contains(profile) { profile = 0 }
-    if games.contains(where: { $0.count != 2 }) || curves.count != games.count + 2
-      || curves.contains(where: { !validCurve($0) })
-    {
-      curves = defaults
-      games = builtins
-      profile = 0
-    }
+    if ![optimizedMode, studioMode].contains(base) { base = optimizedMode }
+    selected = base
     window = NSWindow(contentViewController: NSHostingController(rootView: Panel(m: self)))
     window.title = "iFan Control"
     window.styleMask = [.titled, .closable, .miniaturizable]
@@ -124,7 +185,7 @@ import UniformTypeIdentifiers
         stop()
         message = "Another controller is running"
       } else {
-        updateGame()
+        updateProfile()
       }
     }
     if !visible && !window.isVisible { return }
@@ -134,16 +195,16 @@ import UniformTypeIdentifiers
     if window.isVisible {
       cpu = temp(a)
       gpu = temp(b)
+      battery = temp(smc.battery)
       rpm = ["F0Ac", "F1Ac"].map { smc.read($0).map { String(format: "%.0f", $0) } ?? "–" }.joined(
         separator: " / ")
+      if !running { detect() }
       if token != nil {
         let modes = ["F0Md", "F1Md"].map { smc.read($0) }
-        if waiting {
-          message =
-            modes.allSatisfy { [0, 3].contains($0) }
-            ? "Automatic · waiting for game" : "Restoring automatic…"
-        } else if modes.allSatisfy({ $0 == 1 }) {
+        if modes.allSatisfy({ $0 == 1 }) {
           message = "Active"
+        } else if active == studioMode && modes.allSatisfy({ [0, 3].contains($0) }) {
+          message = "Studio · macOS below 70°"
         } else {
           message = "Waiting for manual mode…"
         }
@@ -168,6 +229,10 @@ import UniformTypeIdentifiers
       message = "Quit Macs Fan Control first."
       return
     }
+    guard customs.count <= maxCustom, customs.allSatisfy(\.valid) else {
+      message = "Check your profiles"
+      return
+    }
     let id = UUID().uuidString
     token = id
     let fd = open(path, O_CREAT | O_EXCL | O_WRONLY, 0o600)
@@ -177,7 +242,7 @@ import UniformTypeIdentifiers
       return
     }
     close(fd)
-    updateGame()
+    updateProfile()
     guard token != nil else {
       message = "Session heartbeat unavailable"
       return
@@ -189,8 +254,8 @@ import UniformTypeIdentifiers
     let helper = Bundle.main.bundlePath + "/Contents/MacOS/control"
     let quoted = "'" + helper.replacingOccurrences(of: "'", with: "'\\''") + "'"
     let cmd =
-      quoted + " " + String(getpid()) + " " + id + " "
-      + curves.flatMap { $0 }.map(String.init).joined(separator: " ")
+      ([quoted, String(getpid()), id] + customs.flatMap(\.percentages).map(String.init))
+      .joined(separator: " ")
     let process = Process()
     let pipe = Pipe()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
@@ -241,8 +306,15 @@ import UniformTypeIdentifiers
     }
   }
 }
+
+let descriptions = [
+  "Health-first automatic control. Follows a 10-second average of the hottest CPU or GPU sensor to hold about 70–75 °C under sustained load, stays quiet in light use and adds airflow when the battery passes 35 °C. Full speed only above 90 °C or with a 40 °C battery.",
+  "macOS controls the fans until 70 °C. Above that, a steady ramp for editing and long renders takes over, and macOS gets control back below 64 °C. Battery heat still adds airflow.",
+]
+
 struct Panel: View {
   @ObservedObject var m: IFan
+  @State var process = ""
   var body: some View {
     VStack(alignment: .leading, spacing: 17) {
       HStack {
@@ -255,58 +327,52 @@ struct Panel: View {
         Spacer()
         metric("GPU", m.gpu)
         Spacer()
+        metric("Battery", m.battery)
+        Spacer()
         metric("Fans · RPM", m.rpm)
       }.padding().background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 12))
-      VStack(spacing: 12) {
+      if let d = m.detected, !m.running {
         HStack {
-          Picker("Profile", selection: $m.profile) {
+          Label(d[0] + " is running", systemImage: "gamecontroller")
+          Spacer()
+          Button("Create profile") { m.newProfile(name: d[0], app: d[1]) }
+          Button("Ignore") { m.ignore(d[1]) }
+        }.font(.callout)
+      }
+      VStack(alignment: .leading, spacing: 12) {
+        Picker("Default", selection: $m.base) {
+          Text("Optimized").tag(optimizedMode)
+          Text("Studio").tag(studioMode)
+        }.pickerStyle(.segmented)
+        HStack {
+          Picker("Profile", selection: $m.selected) {
             ForEach(m.names.indices, id: \.self) { i in Text(m.names[i]).tag(i) }
           }
-          Button("Add game…") { m.addGame() }.disabled(m.curves.count >= 256)
-          if m.profile >= 4 {
-            Button("Remove") {
-              let i = m.profile
-              m.profile = 0
-              m.games.remove(at: i - 2)
-              m.curves.remove(at: i)
-            }
-          }
+          Button("New Profile") { m.newProfile() }.disabled(m.customs.count >= maxCustom)
         }
-        Toggle("Control fans only while a listed game is running", isOn: $m.gamesOnly)
-        Toggle("Use each game's own profile", isOn: $m.automatic)
-        Text(
-          (m.automatic ? "A running game uses its own profile." : "Games use the selected profile.")
-            + (m.gamesOnly
-              ? " Between games, macOS controls both fans. Sleep or quit ends the session." : "")
-        ).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        if m.running && !m.waiting { Text("Current profile · " + m.names[m.active]).font(.caption) }
-        Chart(0..<5, id: \.self) { i in
-          LineMark(x: .value("°C", points[i]), y: .value("%", m.curves[m.profile][i])).symbol(
-            .circle)
-        }.chartYScale(domain: 0...100).chartXAxis { AxisMarks(values: points) }.frame(height: 105)
-        ForEach(0..<5, id: \.self) { i in
-          HStack {
-            Text("\(points[i]) °C").frame(width: 48)
-            if i < 4 {
-              Slider(
-                value: Binding(
-                  get: { Double(m.curves[m.profile][i]) },
-                  set: { v in
-                    let lower = max([26, 30, 40, 60][i], i == 0 ? 0 : m.curves[m.profile][i - 1])
-                    m.curves[m.profile][i] = min(m.curves[m.profile][i + 1], max(lower, Int(v)))
-                  }), in: 25...100, step: 1
-              ).accessibilityLabel("\(points[i]) degrees")
-            } else {
-              Text("Full speed").foregroundStyle(.secondary)
-              Spacer()
-            }
-            Text("\(m.curves[m.profile][i])%").frame(width: 48)
-          }.monospacedDigit()
+        if m.selected < 2 {
+          Text(descriptions[m.selected]).font(.callout).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+          Text(
+            "Profiles you create take over while one of their apps or processes is running. Otherwise the default above applies."
+          ).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        } else if m.customs.indices.contains(m.selected - 2) {
+          editor(m.selected - 2)
         }
       }.disabled(m.running)
+      if m.running && m.names.indices.contains(m.active) {
+        Text("Current profile · " + m.names[m.active]).font(.caption)
+      }
       HStack {
-        Button("Reset profile") { m.curves[m.profile] = defaults[m.profile < 4 ? m.profile : 0] }
-          .disabled(m.running)
+        if m.selected >= 2 {
+          Button("Reset curve") { m.customs[m.selected - 2].percentages = newCurve }
+            .disabled(m.running)
+          Button("Delete profile") {
+            let i = m.selected - 2
+            m.selected = m.base
+            m.customs.remove(at: i)
+          }.disabled(m.running)
+        }
         Spacer()
         Button(m.running ? "Stop and restore auto" : "Start session") {
           if m.running { m.stop() } else { m.start() }
@@ -317,8 +383,8 @@ struct Panel: View {
       ).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       HStack {
         Menu("Export…") {
-          Button("Selected profile") { m.exportProfiles(all: false) }
-          Button("All profiles") { m.exportProfiles(all: true) }
+          Button("Selected profile") { m.exportProfiles(all: false) }.disabled(m.selected < 2)
+          Button("All profiles") { m.exportProfiles(all: true) }.disabled(m.customs.isEmpty)
         }.fixedSize()
         Button("Import…") { m.browse() }.disabled(m.running)
         Spacer()
@@ -334,18 +400,63 @@ struct Panel: View {
       }
       Text("Open iFan Control from Spotlight when hidden.").font(.caption).foregroundStyle(
         .secondary)
-    }.padding(22).frame(width: 460)
+    }.padding(22).frame(width: 480)
       .dropDestination(for: URL.self) { urls, _ in
         guard urls.count == 1, let url = urls.first else { return false }
         DispatchQueue.main.async { m.restore(url) }
         return true
       }
-      .onChange(of: m.games) { UserDefaults.standard.set(m.games, forKey: "games") }
-      .onChange(of: m.gamesOnly) { UserDefaults.standard.set(m.gamesOnly, forKey: "gamesOnly") }
-      .onChange(of: m.automatic) { UserDefaults.standard.set(m.automatic, forKey: "automatic") }
       .onChange(of: m.visible) { m.display() }
-      .onChange(of: m.profile) { UserDefaults.standard.set(m.profile, forKey: "profile") }
-      .onChange(of: m.curves) { UserDefaults.standard.set(m.curves, forKey: "curves") }
+  }
+  @ViewBuilder func editor(_ p: Int) -> some View {
+    TextField("Name", text: Binding(get: { m.customs[p].name }, set: { m.rename(p, $0) }))
+    VStack(alignment: .leading, spacing: 6) {
+      Text("Runs with").font(.caption).foregroundStyle(.secondary)
+      ForEach(m.customs[p].apps, id: \.self) { a in
+        HStack {
+          Text(a).lineLimit(1).truncationMode(.middle)
+          Spacer()
+          Button("Remove " + a, systemImage: "minus.circle") {
+            m.customs[p].apps.removeAll { $0 == a }
+          }.labelStyle(.iconOnly).buttonStyle(.borderless)
+        }.font(.callout)
+      }
+      HStack {
+        Button("Add app…") { m.bindApp(p) }
+        TextField("or process name", text: $process).onSubmit {
+          m.bind(p, process)
+          process = ""
+        }
+        Button("Add") {
+          m.bind(p, process)
+          process = ""
+        }.disabled(process.trimmingCharacters(in: .whitespaces).isEmpty)
+      }
+    }
+    Chart(0..<5, id: \.self) { i in
+      LineMark(x: .value("°C", points[i]), y: .value("%", m.customs[p].percentages[i])).symbol(
+        .circle)
+    }.chartYScale(domain: 0...100).chartXAxis { AxisMarks(values: points) }.frame(height: 105)
+    ForEach(0..<5, id: \.self) { i in
+      HStack {
+        Text("\(points[i]) °C").frame(width: 48)
+        if i < 4 {
+          Slider(
+            value: Binding(
+              get: { Double(m.customs[p].percentages[i]) },
+              set: { v in
+                let c = m.customs[p].percentages
+                let lower = max([26, 30, 40, 60][i], i == 0 ? 0 : c[i - 1])
+                m.customs[p].percentages[i] = min(c[i + 1], max(lower, Int(v)))
+              }), in: 25...100, step: 1
+          ).accessibilityLabel("\(points[i]) degrees")
+        } else {
+          Text("Full speed").foregroundStyle(.secondary)
+          Spacer()
+        }
+        Text("\(m.customs[p].percentages[i])%").frame(width: 48)
+      }.monospacedDigit()
+    }
   }
   func metric(_ name: String, _ value: String) -> some View {
     VStack(alignment: .leading) {
@@ -362,10 +473,10 @@ extension IFan {
     panel.nameFieldStringValue =
       all
       ? "iFan Profiles.json"
-      : "iFan " + names[profile].replacingOccurrences(of: "/", with: "-") + ".json"
+      : "iFan " + names[selected].replacingOccurrences(of: "/", with: "-") + ".json"
     guard panel.runModal() == .OK, let url = panel.url else { return }
     do {
-      try Profiles(curves, games, only: all ? nil : profile).save(url)
+      try Profiles(all ? customs : [customs[selected - 2]]).save(url)
     } catch { NSAlert(error: error).runModal() }
   }
   func browse() {
@@ -384,26 +495,24 @@ extension IFan {
     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
     do {
       let incoming = try Profiles.load(url)
-      let old = Profiles(curves, games)
-      let result = try old.merging(incoming)
-      let added = result.entries.count - old.entries.count
-      let changed = zip(result.entries, old.entries).filter { $0 != $1 }.count
+      let result = incoming.merged(into: customs)
+      try Profiles(result).validate()
+      let added = result.count - customs.count
       alert.messageText = "Import profiles?"
       alert.informativeText =
-        "New: \(added)  ·  Replaced: \(changed)\n"
+        "New: \(added)  ·  Replaced: \(incoming.entries.count - added)\n"
         + incoming.entries.prefix(6).map(\.name).joined(separator: ", ")
         + (incoming.entries.count > 6 ? "…" : "")
       alert.addButton(withTitle: "Import")
       alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
       guard alert.runModal() == .alertFirstButtonReturn, !running else { return }
-      curves = result.entries.map(\.percentages)
-      games = result.entries.dropFirst(2).compactMap { e in e.bundleID.map { [e.name, $0] } }
-      profile = result.entries.firstIndex(where: { $0.key == incoming.entries[0].key }) ?? 0
+      customs = result
+      selected = (result.firstIndex { $0.name == incoming.entries[0].name } ?? -2) + 2
       message = "Profiles imported"
     } catch {
       alert.messageText = "Cannot import profiles"
       alert.informativeText =
-        "Choose a valid iFan Control v1 JSON file. Your profiles are unchanged."
+        "Choose a valid iFan Control profile file with at least one app profile. Your profiles are unchanged."
       alert.runModal()
     }
   }

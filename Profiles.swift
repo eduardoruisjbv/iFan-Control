@@ -1,46 +1,30 @@
 import Foundation
 
-struct Profiles: Codable, Equatable {
-  struct Entry: Codable, Equatable {
-    let name: String
-    let bundleID: String?
-    let percentages: [Int]
-    var key: String { bundleID.map { "app:" + $0 } ?? name }
+struct Custom: Codable, Equatable {
+  var name: String
+  var percentages: [Int]
+  var apps: [String]
+  var valid: Bool {
+    validCurve(percentages) && Custom.clean(name, 128) && apps.count <= 64
+      && Set(apps).count == apps.count && apps.allSatisfy { Custom.clean($0, 255) }
   }
-  let version: Int
-  let temperaturesC: [Int]
-  var entries: [Entry]
+  static func clean(_ s: String, _ limit: Int) -> Bool {
+    (1...limit).contains(s.utf8.count) && s.rangeOfCharacter(from: .controlCharacters) == nil
+      && !s.trimmingCharacters(in: .whitespaces).isEmpty
+  }
+}
 
-  init(_ curves: [[Int]], _ games: [[String]], only index: Int? = nil) {
-    version = 1
-    temperaturesC = points
-    entries = curves.indices.filter { index == nil || index == $0 }.map { i in
-      Entry(
-        name: i < 2 ? ["Gaming", "Studio"][i] : games[i - 2][0],
-        bundleID: i < 2 ? nil : games[i - 2][1], percentages: curves[i])
-    }
-  }
+struct Profiles: Codable, Equatable {
+  var version = 2
+  var temperaturesC = points
+  var entries: [Custom]
+  init(_ entries: [Custom]) { self.entries = entries }
 
   enum Invalid: Error { case file }
   func validate() throws {
-    guard version == 1, temperaturesC == points, (1...256).contains(entries.count),
-      Set(entries.map(\.key)).count == entries.count
+    guard version == 2, temperaturesC == points, (1...maxCustom).contains(entries.count),
+      Set(entries.map(\.name)).count == entries.count, entries.allSatisfy(\.valid)
     else { throw Invalid.file }
-    for e in entries {
-      guard validCurve(e.percentages), (1...128).contains(e.name.utf8.count),
-        e.name.rangeOfCharacter(from: .controlCharacters) == nil
-      else { throw Invalid.file }
-      if let id = e.bundleID {
-        guard (1...255).contains(id.utf8.count),
-          id.utf8.allSatisfy({
-            (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0)
-              || [45, 46, 95].contains($0)
-          })
-        else { throw Invalid.file }
-      } else if !["Gaming", "Studio"].contains(e.name) {
-        throw Invalid.file
-      }
-    }
   }
   func save(_ url: URL) throws {
     try validate()
@@ -56,23 +40,53 @@ struct Profiles: Codable, Equatable {
     guard let data = try file.read(upToCount: 524289), data.count <= 524288 else {
       throw Invalid.file
     }
-    let result = try JSONDecoder().decode(Self.self, from: data)
+    let result =
+      try (try? JSONDecoder().decode(Self.self, from: data))
+      ?? Self(legacy: JSONDecoder().decode(Legacy.self, from: data))
     try result.validate()
     return result
   }
-  func merging(_ incoming: Profiles) throws -> Profiles {
-    try incoming.validate()
-    var result = self
-    for e in incoming.entries {
-      if let i = result.entries.firstIndex(where: { $0.key == e.key }) {
-        let old = result.entries[i]
-        result.entries[i] = Entry(
-          name: old.name, bundleID: old.bundleID, percentages: e.percentages)
+  // Version 1 files: game entries become profiles bound to their app; Gaming and Studio
+  // curves have no equivalent now that both are automatic.
+  struct Legacy: Codable {
+    struct Entry: Codable {
+      let name: String
+      let bundleID: String?
+      let percentages: [Int]
+    }
+    let version: Int
+    let temperaturesC: [Int]
+    let entries: [Entry]
+  }
+  init(legacy: Legacy) throws {
+    guard legacy.version == 1, legacy.temperaturesC == points else { throw Invalid.file }
+    entries = legacy.entries.compactMap { e in
+      e.bundleID.map { Custom(name: e.name, percentages: e.percentages, apps: [$0]) }
+    }
+  }
+  func merged(into current: [Custom]) -> [Custom] {
+    var result = current
+    for e in entries {
+      if let i = result.firstIndex(where: { $0.name == e.name }) {
+        result[i] = e
       } else {
-        result.entries.append(e)
+        result.append(e)
       }
     }
-    try result.validate()
     return result
+  }
+}
+
+// Before 0.2, League and WoW were built in. Keep only games the user added or tuned.
+func migrateLegacy(_ curves: [[Int]], _ games: [[String]]) -> [Custom] {
+  let builtins = [
+    "com.riotgames.LeagueofLegends.GameClient": [30, 48, 70, 88, 100],
+    "com.blizzard.worldofwarcraft": [38, 60, 82, 96, 100],
+  ]
+  guard curves.count == games.count + 2, games.allSatisfy({ $0.count == 2 }) else { return [] }
+  var seen = Set<String>()
+  return zip(games, curves.dropFirst(2)).compactMap { g, c in
+    let p = Custom(name: g[0], percentages: c, apps: [g[1]])
+    return builtins[g[1]] != c && p.valid && seen.insert(g[0]).inserted ? p : nil
   }
 }

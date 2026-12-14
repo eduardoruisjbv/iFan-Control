@@ -4,25 +4,19 @@ import Foundation
   static func main() {
     let args = CommandLine.arguments
     if args.last == "test" {
-      precondition(choose(builtins, [], 1) == 1)
-      precondition(choose(builtins, [builtins[0][1]], 1) == 2)
-      precondition(choose(builtins, [builtins[1][1]], 0) == 3)
-      precondition(choose(builtins + [["Test", "test"]], ["test"], 0) == 4)
-      for c in defaults {
-        precondition(percent(94, c) == 100 && percent(110, c) == 100)
+      for c in [newCurve, [26, 30, 40, 60, 100]] {
         precondition(
           percent(85, c) == 100 && percent(40, c) == Double(c[0])
-            && percent(60, c) == Double(c[1] + c[2]) / 2)
+            && percent(60, c) == Double(c[1] + c[2]) / 2 && percent(110, c) == 100)
       }
       let s = SMC()
-      print(s.cpu as Any, s.gpu as Any)
+      print(s.cpu as Any, s.gpu as Any, s.battery as Any)
       return
     }
-    guard geteuid() == 0, args.count >= 8, (args.count - 3) % 5 == 0, let pid = Int32(args[1]),
-      pid > 1,
+    guard geteuid() == 0, args.count >= 3, (args.count - 3) % 5 == 0,
+      args.count <= 3 + 5 * maxCustom, let pid = Int32(args[1]), pid > 1,
       let token = UUID(uuidString: args[2])
     else { exit(1) }
-    guard args.count <= 3 + 5 * idleProfile else { exit(1) }
     var curves = [[Int]]()
     for i in stride(from: 3, to: args.count, by: 5) {
       let curve = args[i..<i + 5].compactMap { Int($0) }
@@ -35,7 +29,8 @@ import Foundation
     else { exit(1) }
     let s = SMC()
     let fans = ["F0", "F1"]
-    guard fans.allSatisfy({ [0, 3].contains(s.read($0 + "Md")) }) else {
+    func automatic() -> Bool { fans.allSatisfy { [0, 3].contains(s.read($0 + "Md")) } }
+    guard automatic() else {
       print("busy")
       return
     }
@@ -61,35 +56,46 @@ import Foundation
     defer { _ = restore() }
     var last = 0.0
     var cycles = 0
+    var average: Double?
+    var engaged = false
     while kill(pid, 0) == 0 {
       var st = stat()
       guard lstat("/tmp/IFan-" + token.uuidString, &st) == 0,
         abs(time(nil) - st.st_mtimespec.tv_sec) < 10
       else { return }
       guard st.st_mode & S_IFMT == S_IFREG, st.st_nlink == 1 else { return }
-      if st.st_size == idleProfile {
-        guard restore() else { return }
-        cycles = 0
-        last = 0
-        sleep(2)
-        continue
-      }
-      if cycles == 0 && !fans.allSatisfy({ [0, 3].contains(s.read($0 + "Md")) }) {
-        print("busy")
-        return
-      }
-      guard curves.indices.contains(Int(st.st_size)) else { return }
-      let curve = curves[Int(st.st_size)]
-      // Every valid curve is 100% from 85 °C, so heat keeps fans at full instead of ending
-      // the session. Only a sensor failure or a critical thermal state hands control back.
+      let mode = Int(st.st_size)
+      guard mode < 2 || curves.indices.contains(mode - 2) else { return }
+      // Every curve is at full speed by its hottest point, so heat never ends the session.
+      // Only a sensor failure or a critical thermal state hands control back.
       guard let cpu = s.cpu, let gpu = s.gpu,
         ProcessInfo.processInfo.thermalState != .critical
       else {
         print("thermal")
         return
       }
-      let demand = percent(max(cpu, gpu), curve)
-      last = max(demand, last - 3)
+      let peak = max(cpu, gpu)
+      let battery = s.battery
+      let avg = smooth(average, peak)
+      average = avg
+      engaged =
+        mode == studioMode
+        ? studioEngaged(engaged, average: avg, peak: peak, battery: battery) : true
+      if !engaged {
+        guard restore() else { return }
+        cycles = 0
+        last = 0
+        sleep(2)
+        continue
+      }
+      if cycles == 0 && !automatic() {
+        print("busy")
+        return
+      }
+      let target = demand(
+        mode, average: avg, peak: peak, battery: battery,
+        curve: mode >= 2 ? curves[mode - 2] : nil)
+      last = cycles == 0 ? target : ramp(last, target, peak: peak)
       for (i, f) in fans.enumerated() {
         guard let rpm = s.read(f + "Ac"), rpm >= 0, cycles < 6 || rpm > 800 else {
           print("rpm")
