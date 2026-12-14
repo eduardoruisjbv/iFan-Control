@@ -27,7 +27,8 @@ import UniformTypeIdentifiers
   @Published var profile = UserDefaults.standard.integer(forKey: "profile")
   @Published var curves = (UserDefaults.standard.array(forKey: "curves") as? [[Int]]) ?? defaults
   @Published var games = (UserDefaults.standard.array(forKey: "games") as? [[String]]) ?? builtins
-  @Published var automatic = UserDefaults.standard.bool(forKey: "automatic")
+  // Same game list as iGameMode: a running game uses its own profile, otherwise the selected one.
+  @Published var automatic = UserDefaults.standard.object(forKey: "automatic") as? Bool ?? true
   @Published var active = 0
   @Published var gamesOnly = UserDefaults.standard.bool(forKey: "gamesOnly")
   @Published var waiting = false
