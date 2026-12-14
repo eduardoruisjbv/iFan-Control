@@ -169,7 +169,7 @@ import UniformTypeIdentifiers
     }
     let id = UUID().uuidString
     token = id
-    let fd = open(path, O_CREAT | O_EXCL | O_WRONLY, 0600)
+    let fd = open(path, O_CREAT | O_EXCL | O_WRONLY, 0o600)
     guard fd >= 0 else {
       token = nil
       message = "Could not start session"
