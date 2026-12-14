@@ -8,7 +8,7 @@ A small SwiftUI menu bar utility for the 16-inch MacBook Pro with M2 Pro (Mac14,
 
 ## Download for Mac
 
-[Download the Apple silicon beta](https://github.com/eduardoruisjbv/iFan-Control/releases/tag/v0.2.0-beta.1) for macOS 26 or later. Open the DMG, drag the app to Applications, eject the image and launch from Applications. Fan control is experimental and restricted to Mac14,10. Start in monitoring mode. Manual sessions request local administrator approval. Stop the session before quitting or updating.
+[Download the Apple silicon beta](https://github.com/eduardoruisjbv/iFan-Control/releases/tag/v0.3.0-beta.1) for macOS 26 or later. Open the DMG, drag the app to Applications, eject the image and launch from Applications. Fan control is experimental and restricted to Mac14,10. Start in monitoring mode. Manual sessions request local administrator approval. Stop the session before quitting or updating.
 
 This community build is ad-hoc signed and has no Apple notarization. Gatekeeper may block the first launch. Verify the published SHA-256 checksum. If in doubt, build from source.
 

@@ -9,8 +9,8 @@ d="$app/Contents"
 mkdir -p "$d/MacOS"
 cat > "$d/Info.plist" <<'PLIST'
 <plist version="1.0"><dict>
-<key>CFBundleShortVersionString</key><string>0.2.0</string>
-<key>CFBundleVersion</key><string>2</string>
+<key>CFBundleShortVersionString</key><string>0.3.0</string>
+<key>CFBundleVersion</key><string>3</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>CFBundleIdentifier</key><string>io.github.eduardoruisjbv.iFanControl</string>
 <key>CFBundleExecutable</key><string>iFan Control</string>
