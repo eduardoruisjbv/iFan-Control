@@ -46,7 +46,7 @@ Turn on **Control without password** and allow iFan Control in System Settings â
 
 ## Session log and menu bar
 
-**Record session log** writes the time, profile, CPU, GPU and battery temperatures, both fan speeds and whether manual mode is active every 3 seconds to a CSV file in ~/Library/Logs/iFan Control. Use it to check whether a profile holds its target over a full match or render. The menu bar item shows a fan when a session runs, and its menu switches between Optimized and Studio, starts or stops the session and opens the window.
+**Record session log** writes the time, profile, CPU, GPU and battery temperatures, both fan speeds and whether manual mode is active every 3 seconds to a CSV file in ~/Library/Logs/iFan Control. Use it to check whether a profile holds its target over a full match or render. The menu bar shows only the temperature. Its menu switches between Optimized and Studio, starts or stops the session and opens the window.
 
 ## Moving profiles to another Mac
 

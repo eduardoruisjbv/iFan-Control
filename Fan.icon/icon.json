@@ -1,37 +1,42 @@
 {
   "fill": {
-    "linear-gradient": [
-      "display-p3:0.10,0.79,0.98,1.0",
-      "display-p3:0.03,0.21,0.75,1.0"
-    ],
-    "orientation": {
-      "start": {
-        "x": 0.25,
-        "y": 0
-      },
-      "stop": {
-        "x": 0.75,
-        "y": 1
-      }
-    }
+    "solid": "display-p3:0.97,0.97,0.98,1.0"
   },
   "groups": [
     {
       "layers": [
         {
-          "name": "Rotor",
-          "image-name": "Rotor.svg",
+          "name": "Hub",
+          "image-name": "Hub.svg",
           "glass": true
         }
       ],
       "shadow": {
-        "kind": "neutral",
-        "opacity": 0.45
+        "kind": "layer-color",
+        "opacity": 0.35
       },
       "specular": true,
       "translucency": {
         "enabled": true,
-        "value": 0.18
+        "value": 0.1
+      }
+    },
+    {
+      "layers": [
+        {
+          "name": "Blades",
+          "image-name": "Blades.svg",
+          "glass": true
+        }
+      ],
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.35
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.1
       }
     }
   ],

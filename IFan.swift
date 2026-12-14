@@ -198,7 +198,6 @@ import UniformTypeIdentifiers
       let menu = NSMenu()
       menu.delegate = self
       item?.menu = menu
-      item?.button?.imagePosition = .imageLeading
       item?.button?.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
       item?.button?.toolTip = "iFan Control · Peak CPU or GPU temperature"
     } else if !visible, let i = item {
@@ -312,8 +311,6 @@ import UniformTypeIdentifiers
       ], forKey: "live")
     if !visible && !window.isVisible { return }
     item?.button?.title = temp([a, b].compactMap { $0 }.max())
-    item?.button?.image =
-      running ? NSImage(systemSymbolName: "fan.fill", accessibilityDescription: "Fan session on") : nil
     if window.isVisible {
       cpu = temp(a)
       gpu = temp(b)
