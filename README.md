@@ -40,6 +40,14 @@ Pick a **Default** for the whole session, then click **Start session** and autho
 
 Fans rise by up to 10 points every 2 seconds and fall by 3, so speed changes stay smooth. Percentages scale to each fan's maximum. Sensor labels are inferred and may differ across tools. These are starting points, pending sustained benchmarks.
 
+## Control without password
+
+Turn on **Control without password** and allow iFan Control in System Settings › General › Login Items & Extensions. A background service from the app bundle then runs the fans for every session: sessions start with the app (with **Open at login**, at sign-in) and resume after sleep. **Stop and restore auto** pauses until you start again. The service only follows a fresh session file written by the signed-in user's own copy of iFan Control from the same bundle, and returns the fans to macOS within 10 seconds when the app quits, hangs or the Mac sleeps. Without approval, each session asks for the administrator password as before. Rebuilding or updating the app may require approving it again.
+
+## Session log and menu bar
+
+**Record session log** writes the time, profile, CPU, GPU and battery temperatures, both fan speeds and whether manual mode is active every 3 seconds to a CSV file in ~/Library/Logs/iFan Control. Use it to check whether a profile holds its target over a full match or render. The menu bar item shows a fan when a session runs, and its menu switches between Optimized and Studio, starts or stops the session and opens the window.
+
 ## Moving profiles to another Mac
 
 Choose **Export…** and select one profile or all of your profiles. On the other Mac, stop any active session, then drag the file onto the window or click **Import…**. Check the replacement count before confirming. Profiles match by name, and importing never starts fan control.

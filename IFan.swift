@@ -1,8 +1,11 @@
 import Charts
+import ServiceManagement
 import SwiftUI
 import UniformTypeIdentifiers
 
-@main @MainActor final class IFan: NSObject, NSApplicationDelegate, ObservableObject {
+@main @MainActor final class IFan: NSObject, NSApplicationDelegate, NSMenuDelegate,
+  ObservableObject
+{
   static func main() {
     if LoginToggle.handleCommand() { return }
     let app = NSApplication.shared
@@ -18,6 +21,20 @@ import UniformTypeIdentifiers
   // App Nap could stretch the 3 s heartbeat past the helper's 10 s limit and end the session.
   var activity: NSObjectProtocol?
   var path: String { "/tmp/IFan-" + (token ?? "") }
+  let service = SMAppService.daemon(plistName: Session.daemon)
+  @Published var serviceStatus = SMAppService.Status.notRegistered
+  // The session runs through the approved background service instead of a password prompt.
+  var background = false
+  var sessionURL: URL { URL.homeDirectory.appending(path: Session.file) }
+  var paused: Bool {
+    get { UserDefaults.standard.bool(forKey: "paused") }
+    set { UserDefaults.standard.set(newValue, forKey: "paused") }
+  }
+  @Published var logging = UserDefaults.standard.bool(forKey: "logging") {
+    didSet { UserDefaults.standard.set(logging, forKey: "logging") }
+  }
+  var log: FileHandle?
+  static let logs = URL.libraryDirectory.appending(path: "Logs/iFan Control")
   @Published var running = false
   @Published var message = "Monitoring"
   @Published var cpu = "–"
@@ -122,6 +139,16 @@ import UniformTypeIdentifiers
     let i = sessionProfile(
       customs.map(\.apps), customs.isEmpty ? [] : runningNames(), base: base)
     if active != i { active = i }
+    if background {
+      do {
+        let dir = sessionURL.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try JSONEncoder().encode(
+          Session(pid: getpid(), mode: i, curves: customs.map(\.percentages))
+        ).write(to: sessionURL, options: .atomic)
+      } catch { stop() }
+      return
+    }
     let fd = open(path, O_WRONLY | O_NOFOLLOW | O_NONBLOCK)
     guard fd >= 0 else {
       stop()
@@ -143,7 +170,11 @@ import UniformTypeIdentifiers
     window.center()
     NSWorkspace.shared.notificationCenter.addObserver(
       self, selector: #selector(stop), name: NSWorkspace.willSleepNotification, object: nil)
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self, selector: #selector(resumeService), name: NSWorkspace.didWakeNotification, object: nil)
+    serviceStatus = service.status
     display()
+    resumeService()
     if !LoginToggle.launchedAtLogin && !UserDefaults.standard.bool(forKey: "seen") {
       show()
       UserDefaults.standard.set(true, forKey: "seen")
@@ -164,8 +195,10 @@ import UniformTypeIdentifiers
     UserDefaults.standard.set(!visible, forKey: "hidden")
     if visible && item == nil {
       item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-      item?.button?.target = self
-      item?.button?.action = #selector(show)
+      let menu = NSMenu()
+      menu.delegate = self
+      item?.menu = menu
+      item?.button?.imagePosition = .imageLeading
       item?.button?.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
       item?.button?.toolTip = "iFan Control · Peak CPU or GPU temperature"
     } else if !visible, let i = item {
@@ -177,6 +210,80 @@ import UniformTypeIdentifiers
       timeInterval: 3, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
     timer?.tolerance = 0.5
     tick()
+  }
+  func menuNeedsUpdate(_ menu: NSMenu) {
+    menu.removeAllItems()
+    func add(_ title: String, _ action: Selector?, tag: Int = 0, on: Bool = false) {
+      let i = NSMenuItem(title: title, action: action, keyEquivalent: "")
+      i.target = self
+      i.tag = tag
+      i.state = on ? .on : .off
+      menu.addItem(i)
+    }
+    add(running ? message : "Monitoring", nil)
+    if running && active >= 2 && names.indices.contains(active) {
+      add("Profile in use · " + names[active], nil)
+    }
+    menu.addItem(.separator())
+    add("Optimized", #selector(pick(_:)), tag: optimizedMode, on: base == optimizedMode)
+    add("Studio", #selector(pick(_:)), tag: studioMode, on: base == studioMode)
+    menu.addItem(.separator())
+    add(running ? "Stop and restore auto" : "Start session", #selector(toggleSession))
+    add("Open iFan Control…", #selector(show))
+    menu.addItem(.separator())
+    add("Quit iFan Control", #selector(NSApplication.terminate(_:)))
+    menu.items.last?.target = NSApp
+  }
+  @objc func pick(_ sender: NSMenuItem) { base = sender.tag }
+  @objc func toggleSession() { running ? pause() : resume() }
+  func pause() {
+    paused = true
+    stop()
+  }
+  func resume() {
+    paused = false
+    start()
+  }
+  // Starts a session by itself once the service is approved, at launch and after wake.
+  @objc func resumeService() {
+    if service.status == .enabled && !paused && !running { start() }
+  }
+  func setService(_ on: Bool) {
+    do {
+      if on {
+        try service.register()
+      } else {
+        if background { stop() }
+        try service.unregister()
+      }
+    } catch {
+      if on && service.status == .requiresApproval {
+        SMAppService.openSystemSettingsLoginItems()
+      } else {
+        message = error.localizedDescription
+      }
+    }
+    serviceStatus = service.status
+  }
+  func record(_ a: Double?, _ b: Double?, _ c: Double?) {
+    guard logging, token != nil else { return }
+    if log == nil {
+      let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+      let url = Self.logs.appending(path: "iFan " + stamp + ".csv")
+      try? FileManager.default.createDirectory(at: Self.logs, withIntermediateDirectories: true)
+      guard FileManager.default.createFile(
+        atPath: url.path, contents: Data("time,profile,cpu,gpu,battery,fan0,fan1,manual\n".utf8))
+      else { return }
+      log = try? FileHandle(forWritingTo: url)
+      _ = try? log?.seekToEnd()
+    }
+    let fans = ["F0Ac", "F1Ac"].map { smc.read($0) }
+    let manual = ["F0Md", "F1Md"].allSatisfy { smc.read($0) == 1 }
+    let name = names.indices.contains(active) ? names[active] : ""
+    let fields =
+      [ISO8601DateFormatter().string(from: Date()), "\"" + name.replacingOccurrences(of: "\"", with: "\"\"") + "\""]
+      + ([a, b, c] + fans).map { $0.map { String(format: "%.1f", $0) } ?? "" } + [manual ? "1" : "0"]
+    try? log?.write(contentsOf: Data((fields.joined(separator: ",") + "\n").utf8))
   }
   func temp(_ v: Double?) -> String { v.map { String(format: "%.0f°", $0) } ?? "–" }
   @objc func tick() {
@@ -191,6 +298,11 @@ import UniformTypeIdentifiers
     let a = smc.cpu
     let b = smc.gpu
     let c = smc.battery
+    record(a, b, c)
+    if serviceStatus != service.status {
+      serviceStatus = service.status
+      resumeService()
+    }
     // iGameMode shows these next to the game and treats data older than 10 s as iFan closed.
     UserDefaults.standard.set(
       [
@@ -200,6 +312,8 @@ import UniformTypeIdentifiers
       ], forKey: "live")
     if !visible && !window.isVisible { return }
     item?.button?.title = temp([a, b].compactMap { $0 }.max())
+    item?.button?.image =
+      running ? NSImage(systemSymbolName: "fan.fill", accessibilityDescription: "Fan session on") : nil
     if window.isVisible {
       cpu = temp(a)
       gpu = temp(b)
@@ -225,9 +339,19 @@ import UniformTypeIdentifiers
     }
   }
   @objc func stop() {
-    if token != nil {
+    try? log?.close()
+    log = nil
+    guard token != nil else { return }
+    token = nil
+    if background {
+      try? FileManager.default.removeItem(at: sessionURL)
+      background = false
+      running = false
+      activity.map(ProcessInfo.processInfo.endActivity)
+      activity = nil
+      message = "Automatic"
+    } else {
       unlink(path)
-      token = nil
       message = "Stopping…"
     }
   }
@@ -239,6 +363,20 @@ import UniformTypeIdentifiers
     }
     guard customs.count <= maxCustom, customs.allSatisfy(\.valid) else {
       message = "Check your profiles"
+      return
+    }
+    if service.status == .enabled {
+      token = "service"
+      background = true
+      updateProfile()
+      guard token != nil else {
+        message = "Could not write the session file"
+        return
+      }
+      running = true
+      activity = ProcessInfo.processInfo.beginActivity(
+        options: .userInitiatedAllowingIdleSystemSleep, reason: "Fan session heartbeat")
+      message = "Starting…"
       return
     }
     let id = UUID().uuidString
@@ -347,11 +485,11 @@ struct Panel: View {
           Button("Ignore") { m.ignore(d[1]) }
         }.font(.callout)
       }
+      Picker("Default", selection: $m.base) {
+        Text("Optimized").tag(optimizedMode)
+        Text("Studio").tag(studioMode)
+      }.pickerStyle(.segmented)
       VStack(alignment: .leading, spacing: 12) {
-        Picker("Default", selection: $m.base) {
-          Text("Optimized").tag(optimizedMode)
-          Text("Studio").tag(studioMode)
-        }.pickerStyle(.segmented)
         HStack {
           Picker("Profile", selection: $m.selected) {
             ForEach(m.names.indices, id: \.self) { i in Text(m.names[i]).tag(i) }
@@ -383,7 +521,7 @@ struct Panel: View {
         }
         Spacer()
         Button(m.running ? "Stop and restore auto" : "Start session") {
-          if m.running { m.stop() } else { m.start() }
+          if m.running { m.pause() } else { m.resume() }
         }.buttonStyle(.borderedProminent)
       }
       Text(
@@ -397,6 +535,32 @@ struct Panel: View {
         Button("Import…") { m.browse() }.disabled(m.running)
         Spacer()
         Text("Drop a profile JSON here").font(.caption).foregroundStyle(.secondary)
+      }
+      Divider()
+      HStack {
+        Toggle(
+          "Control without password",
+          isOn: Binding(
+            get: { [.enabled, .requiresApproval].contains(m.serviceStatus) },
+            set: { m.setService($0) })
+        ).toggleStyle(.switch).controlSize(.small)
+        Spacer()
+        if m.serviceStatus == .requiresApproval {
+          Button("Approve in Settings…") { SMAppService.openSystemSettingsLoginItems() }
+        }
+      }
+      Text(
+        m.serviceStatus == .requiresApproval
+          ? "Allow iFan Control in Login Items & Extensions. Sessions then start with the app and resume after sleep."
+          : "A background service, approved once in Login Items, starts sessions with the app and after sleep without the password. Fans return to macOS whenever iFan quits."
+      ).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      HStack {
+        Toggle("Record session log", isOn: $m.logging).toggleStyle(.switch).controlSize(.small)
+        Spacer()
+        Button("Show logs") {
+          try? FileManager.default.createDirectory(at: IFan.logs, withIntermediateDirectories: true)
+          NSWorkspace.shared.open(IFan.logs)
+        }
       }
       Divider()
       HStack {

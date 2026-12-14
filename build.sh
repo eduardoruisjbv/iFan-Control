@@ -21,7 +21,19 @@ cat > "$d/Info.plist" <<'PLIST'
 <key>LSUIElement</key><true/>
 </dict></plist>
 PLIST
-mkdir -p "$d/Resources"
+mkdir -p "$d/Resources" "$d/Library/LaunchDaemons"
+cat > "$d/Library/LaunchDaemons/io.github.eduardoruisjbv.iFanControl.daemon.plist" <<'DAEMON'
+<plist version="1.0"><dict>
+<key>Label</key><string>io.github.eduardoruisjbv.iFanControl.daemon</string>
+<key>BundleProgram</key><string>Contents/MacOS/control</string>
+<key>ProgramArguments</key><array><string>control</string><string>daemon</string></array>
+<key>AssociatedBundleIdentifiers</key><array><string>io.github.eduardoruisjbv.iFanControl</string></array>
+<key>RunAtLoad</key><true/>
+<key>KeepAlive</key><true/>
+<key>ProcessType</key><string>Interactive</string>
+</dict></plist>
+DAEMON
+plutil -lint "$d/Library/LaunchDaemons/io.github.eduardoruisjbv.iFanControl.daemon.plist"
 partial="$stage/icons.plist"
 swiftc -target arm64-apple-macosx26.0 SMC.swift Profiles.swift ProfileTests.swift -o "$stage/tests"
 "$stage/tests"

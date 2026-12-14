@@ -124,3 +124,18 @@ func smooth(_ average: Double?, _ peak: Double) -> Double {
 func sessionProfile(_ bindings: [[String]], _ running: Set<String>, base: Int) -> Int {
   bindings.firstIndex { !running.isDisjoint(with: $0) }.map { $0 + 2 } ?? base
 }
+
+// What the app asks the background service for. The service trusts it only from the
+// signed-in user's own copy of iFan Control in the same bundle, and only while it stays fresh.
+struct Session: Codable, Equatable {
+  let pid: Int32
+  let mode: Int
+  let curves: [[Int]]
+  var valid: Bool {
+    pid > 1 && curves.count <= maxCustom && curves.allSatisfy(validCurve)
+      && (0..<2 + curves.count).contains(mode)
+  }
+  static let folder = "Library/Application Support/iFan Control"
+  static let file = folder + "/session.json"
+  static let daemon = "io.github.eduardoruisjbv.iFanControl.daemon.plist"
+}

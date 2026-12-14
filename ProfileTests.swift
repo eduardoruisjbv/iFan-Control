@@ -4,6 +4,7 @@ import Foundation
   static func main() throws {
     testControl()
     testSelection()
+    testSession()
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(
       UUID().uuidString + ".json")
     defer { try? FileManager.default.removeItem(at: url) }
@@ -63,6 +64,20 @@ import Foundation
     precondition(migrateLegacy(old, builtins).isEmpty)
     print("Profile tests passed")
   }
+}
+
+private func testSession() {
+  let ok = Session(pid: 500, mode: 2, curves: [newCurve])
+  precondition(ok.valid && Session(pid: 500, mode: studioMode, curves: []).valid)
+  for bad in [
+    Session(pid: 1, mode: 0, curves: []), Session(pid: 500, mode: 2, curves: []),
+    Session(pid: 500, mode: -1, curves: []), Session(pid: 500, mode: 0, curves: [[1, 2, 3, 4, 5]]),
+    Session(pid: 500, mode: 0, curves: Array(repeating: newCurve, count: maxCustom + 1)),
+  ] {
+    precondition(!bad.valid)
+  }
+  let data = try! JSONEncoder().encode(ok)
+  precondition(try! JSONDecoder().decode(Session.self, from: data) == ok)
 }
 
 private func testSelection() {
